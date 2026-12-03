@@ -1,0 +1,174 @@
+{
+  "$schema": "https://aka.ms/codetour-schema",
+  "title": "🚶 一条消息的旅程：一次看懂 CC Desk Tunnel",
+  "description": "跟着你发出的一条消息，走过它经过的每一段代码。",
+  "isPrimary": true,
+  "steps": [
+    {
+      "title": "⓪ 什么麻烦，以及地图",
+      "description": "**麻烦**：你想让自己电脑上的 AI 干活，但你人不在那台电脑前。\n\n**做法**：把方向反过来——你的电脑主动拨号给服务器、把线 hold 住；服务器当总机，凡是能连上它的客户端都能发话。\n\n```\n⓪麻烦 → ①按下发送 → ②总机 → ③拨号 → ④开工 → ⑤流回 → ⑥回到眼前 → ⑦收尾\n```\n\n**怎么读**：用评论框上的箭头一站一站走。每站结尾有一道 ✋ 自查题，答得上来就是学会了。所有锚点基于 commit `f05240b`，建议边读边对照代码。"
+    },
+    {
+      "title": "① 发送按钮：旅程的第一帧",
+      "file": "apps/desktop/src/Composer.tsx",
+      "line": 475,
+      "description": "按下它，调用上面传进来的 `send` 回调（`:123`）。界面自始至终不操心\"这句话怎么送到干活的人手里\"——它只把你的话翻译成协议语言。"
+    },
+    {
+      "title": "① 把话打包成命令",
+      "file": "apps/desktop/src/App.tsx",
+      "line": 1258,
+      "description": "`client.request({ type: 'message.send', sessionId, text, scenario })`——哪个会话、什么文本、什么场景。"
+    },
+    {
+      "title": "① 协议：唯一的语言",
+      "file": "packages/protocol/src/index.ts",
+      "line": 904,
+      "description": "zod 定义、`.strict()` 收口：多一个字段、拼错一个字母，统统拒收。`text` 限 1–16000 字。\n\n浏览器、CLI、MCP 客户端说的也是这一种语言（浏览器走 `web.auth`，见 `apps/desktop/src/client.ts:445`）——服务器不在乎谁来问，它只认帧。"
+    },
+    {
+      "title": "① 快递单号 requestId",
+      "file": "apps/desktop/src/client.ts",
+      "line": 1159,
+      "description": "每条命令编一个自己生成的单号，从 WebSocket 发出去。服务器必须按原单号回话；断线重试拿同一个单号，不会把活干两遍。\n\n✋ **自查**：不带 requestId 会出什么事？"
+    },
+    {
+      "title": "② 整个服务器就是一个函数",
+      "file": "apps/server/src/server.ts",
+      "line": 308,
+      "description": "`createProxyServer`——近三千行的服务端文件，绝大部分长在这个函数里：认证、存储、路由，全在这。"
+    },
+    {
+      "title": "② 前门：只认 /ws",
+      "file": "apps/server/src/server.ts",
+      "line": 519,
+      "description": "WebSocket 升级只认 `/ws` 这一条路径，其余直接 403。浏览器客户端走另一扇 cookie 会话的门（`:510` 附近的 `handOver` 分支），进来之后是同一个世界。"
+    },
+    {
+      "title": "② 令牌与 ready",
+      "file": "apps/server/src/server.ts",
+      "line": 2211,
+      "description": "第一帧必须是带 token 的 `auth`（`:2211` 校验）；不对就回 `unauthorized`（`:2219`）然后挂断。\n\n验通过后服务器主动推一帧 `ready`（`:2247`）：协议版本、用的哪种适配器（第④站讲）、你手上已有哪些会话和项目。"
+    },
+    {
+      "title": "② 记忆：SQLite",
+      "file": "apps/server/src/store.ts",
+      "line": 101,
+      "description": "`sessions` 表（`:101`）、`events` 表（`:104`）、`projects` 表（`:122`）。为什么不用 MySQL？因为这是一台**个人服务器**：一个文件、没有守护进程，备份就是拷走一个文件。\n\n✋ **自查**：如果刷新页面就全丢，你会看到什么？"
+    },
+    {
+      "title": "② 三件套：设备 / 项目 / 会话",
+      "file": "apps/cli/src/config.mjs",
+      "line": 195,
+      "description": "**设备** = 你的电脑：永久身份 `randomUUID` 生成一次，桌面端和 CLI 共用。**项目** = 设备上的一个文件夹——\"在哪干\"（`projects` 表主键 `device_id + path_key`）。**会话** = 一次对话——\"干什么\"，归属项目、共享那个项目的记忆。\n\n它们不是三个名词，是故事里的三个角色。"
+    },
+    {
+      "title": "③ 载线：attachCarrier",
+      "file": "apps/server/src/server.ts",
+      "line": 2306,
+      "description": "现实问题：你的电脑躲在路由器后面，没有公网地址，服务器找不到它。\n\n解法分几步——你电脑先拨**主线**（身份+命令）；再拨几条**载线**（carrier）专运 SSH 流量：新连接报一个 secret，对得上就挂到那台已认证设备上（`:2290-2310`）。"
+    },
+    {
+      "title": "③ 门：Door 类",
+      "file": "apps/server/src/tunnel.ts",
+      "line": 635,
+      "description": "服务器给每台设备备一扇**门**：在服务器的本地 127.0.0.1 上监听一个随机端口，谁连上来，谁的 SSH 流量就被装上载线、运到你的电脑。"
+    },
+    {
+      "title": "③ 设备一上线，门就打开",
+      "file": "apps/server/src/server.ts",
+      "line": 2613,
+      "description": "设备上线的那一刻 `new Door(...)` 被创建、开始监听。门跟着设备走，断线重连它还在。"
+    },
+    {
+      "title": "③ 你的电脑拨号出去",
+      "file": "apps/desktop/electron/posix-ssh.mjs",
+      "line": 26,
+      "description": "桌面端 fork 出一个 worker——它在你电脑上跑着一个迷你的 SSH 服务端（Windows 另有一套 `windows-ssh.mjs`）。"
+    },
+    {
+      "title": "③ 你电脑上的迷你 SSH 服务端",
+      "file": "apps/desktop/electron/posix-ssh-worker.mjs",
+      "line": 164,
+      "description": "收到 exec 请求（`:164`），就在你的电脑上生成进程（`:182`）。\n\n**效果**：服务器可以\"ssh 进你的电脑\"，但全程是你的电脑往外拨：不开端口、不做内网穿透、不怕 NAT。这就是 `docs/deployment.md` 里\"信任边界\"的白话版。\n\n✋ **自查**：为什么这套做法不需要在路由器上做任何配置，你的电脑却依然不会被公网访问到？"
+    },
+    {
+      "title": "④ 适配器的开关",
+      "file": "apps/server/src/server.ts",
+      "line": 370,
+      "description": "启动时配了 Claude → `claude-code`；没配 → `simulation`。\"怎么跟 Claude 说话\"这件事，被抽成**适配器**。"
+    },
+    {
+      "title": "④ 真适配器：跑在服务器上",
+      "file": "apps/server/src/claude.ts",
+      "line": 323,
+      "description": "官方 `@anthropic-ai/claude-agent-sdk` 的 `query()` 开跑（`:3` 引入）。每个会话一个独立工作目录（`:227`），还被内核的 Landlock\"关起来\"——碰不到服务器的 token、数据库和证书（`apps/server/src/confinement.ts:7-14`）。"
+    },
+    {
+      "title": "④ 模拟适配器：离线脚本演员",
+      "file": "apps/server/src/simulation.ts",
+      "line": 7,
+      "description": "`Host` 就是它的契约：不需要 Claude 账号，能演聊天、工具、提问、计划、报错这些场景。之前在沙箱里跑的模拟服务，就是它。"
+    },
+    {
+      "title": "④ Claude 在服务器，怎么碰你的电脑？",
+      "file": "apps/server/src/tunnel.ts",
+      "line": 49,
+      "description": "看 `:49-53` 的注释：每次运行都给会话写一份 SSH 配置，别名指向那台设备的门（`sessionSsh` 在 `:61`）——**让 Claude 像写它熟悉的任何主机一样写 `ssh device-xxx`**，提示词里不出现内部文件路径。\n\n开工前还会检查门就绪没有，没有就报 `execution_offline`（`server.ts:589`）。"
+    },
+    {
+      "title": "④ 还有第三条路：你自己的终端",
+      "file": "apps/desktop/src/RunStatus.tsx",
+      "line": 7,
+      "description": "用 `ccdt` 命令行 hold 住一个会话：Claude 跑在你电脑上，服务器只镜像它钩子上报的活动。\n\n✋ **自查**：什么时候用 simulation、什么时候用 claude-code？提示：有一条区别是\"谁出 token 钱\"。"
+    },
+    {
+      "title": "⑤ event：留档",
+      "file": "apps/server/src/server.ts",
+      "line": 689,
+      "description": "工作过程的每一步（工具调用、审批、状态变化）先写进 `events` 表（`:689`），再广播 `session.event`（`:690`）。\n\n广播按 sessionId 分发：谁在看这个会话谁就收到——两个窗口开同一个会话，画面是同步的。"
+    },
+    {
+      "title": "⑤ fragment：先直播，后补记",
+      "file": "apps/server/src/server.ts",
+      "line": 746,
+      "description": "答案文本的\"生长部分\"一段一段广播为 `session.fragment`（`:749-752`），**帧本身不落盘**。\n\n但文本不会丢：换段、超长、或下一条别的事件到达时，`settle()`（`:731-736`）把攒下的文本成批写进 events 表（`:757`）——刷新重进，答案还在；丢的只是「看着它长」的实时感。"
+    },
+    {
+      "title": "⑤ 岔路：审批",
+      "file": "packages/protocol/src/index.ts",
+      "line": 430,
+      "description": "Claude Code 天生谨慎：改文件、跑命令要先问人。问的时候推 `approval.requested`，界面长出审批卡片；你按允许/拒绝 → `approval.reply` 回去（`:935-951`，带 allowed、问答类 answers、计划类 plan）。"
+    },
+    {
+      "title": "⑤ 没人按怎么办？倒计时",
+      "file": "apps/server/src/approval-countdown.ts",
+      "line": 6,
+      "description": "`COUNTDOWN_MS = 120_000`：两分钟自动拒绝；一个会话里超时满三次，之后连问都不问、直接拒（`:1-5` 注释）——为的是**没人值守的会话也能继续往前走**。\n\n✋ **自查**：凌晨三点 Claude 要改一个文件，没人守着——这个会话会发生什么？"
+    },
+    {
+      "title": "⑥ 翻译官：转录项",
+      "file": "apps/desktop/src/transcript.ts",
+      "line": 15,
+      "description": "客户端收到的是一堆帧，可界面要的是\"人话\"。`:15-73` 定义七种转录项（user / assistant / thinking / tool / notice / note / compact），把帧流拼成一份清单。"
+    },
+    {
+      "title": "⑥ 答案\"长\"出来的时刻",
+      "file": "apps/desktop/src/transcript.ts",
+      "line": 103,
+      "description": "`text.delta` 到达：第一帧创建 assistant 消息，后续帧往同一条上追加（`:103-109`），最后一帧盖上 `doneAt`（\"说完了\"的时间戳）。\n\n没有\"最终答案\"的特殊标记——答案就是对话流里那条消息本身。"
+    },
+    {
+      "title": "⑥ 画出来：回到你眼前",
+      "file": "apps/desktop/src/Conversation.tsx",
+      "line": 572,
+      "description": "逐项渲染（`:572` 起）：用户消息右对齐（`style.css` 的 `.message.user`）；助手消息走 `RichText.tsx`（markdown + GFM + KaTeX，代码块带复制按钮）；tool 项变成卡片（`:267` 起，要审批时长出按钮和倒计时）。\n\n第①站发出的那一帧，绕了一圈，变成了你眼前的这行字。**闭环了。**"
+    },
+    {
+      "title": "⑦ 结业礼",
+      "file": "docs/architecture.md",
+      "line": 1,
+      "description": "合上这个 tour，把\"一条消息的旅程\"从⓪讲到⑥，讲给一个人（或者一只橡皮鸭）听。**卡住的地方 = 回头重读的那一站。**\n\n走得更远：`docs/architecture.md` 架构详解 · `docs/deployment.md` 部署与信任边界 · `docs/cli.md` `ccdt` 命令行 · 界面内置的帮助中心（`HelpCenter.tsx`）。"
+    }
+  ]
+}

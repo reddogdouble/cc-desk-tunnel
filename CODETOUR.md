@@ -95,7 +95,7 @@ cookie 会话认证（`client.ts:445` 的 `web.auth`），CLI 和 MCP 客户端�
    浏览器客户端走另一扇 cookie 会话的门（`:510` 附近的 `handOver` 分支），进来之后是同一个世界。
 2. 第一帧必须是带着 token 的 `auth`（`server.ts:2211` 做 schema 校验）；
    不对就回 `connection.error`（code `unauthorized`，`:2219`）然后挂断。
-3. 验通过后服务器主动推一帧 `ready`（`:2190`）：告诉你协议版本、用的哪种适配器
+3. 验通过后服务器主动推一帧 `ready`（`:2247`）：告诉你协议版本、用的哪种适配器
    （真的还是模拟，第 4 站讲）、你手上已有哪些会话和项目。
 
 **记忆**：会话和事件都存进 SQLite（`apps/server/src/store.ts`）——
@@ -184,9 +184,11 @@ Claude 的输出不是一次性甩回来的，服务器把它拆成一帧一帧�
 | 帧 | 是什么 | 存不存 | 锚点 |
 |---|---|---|---|
 | `session.event` | 工作过程的每一步：工具调用、审批、状态变化…… | ✅ 先写 `events` 表再广播 | `server.ts:689-690` |
-| `session.fragment` | 答案文本的"生长部分"，一段一段 | ❌ 只直播 | `server.ts:747-750` |
+| `session.fragment` | 答案文本的"生长部分"，一段一段 | ❌ 帧不落盘（文本稍后成批补记） | `server.ts:749-752` |
 
 广播按 sessionId 分发：**谁在看这个会话，谁就收到**——所以两个窗口开同一个会话，画面是同步的。
+
+fragment 的帧不存，但文本不会丢：换段、超长或下一条事件到达时，`settle()` 把攒下的文本成批写进 `events` 表（`server.ts:731-736`、`:757`）——所以刷新重进，答案还在；丢的只是"看着它长"的实时感。
 
 > **岔路：审批是怎么回事**
 >
@@ -209,7 +211,7 @@ Claude 的输出不是一次性甩回来的，服务器把它拆成一帧一帧�
 
 客户端收到的是一堆帧，可界面要的是"人话"。翻译官是
 `apps/desktop/src/transcript.ts`：把 event/fragment 流拼成一份**转录项**清单
-（`:13-60`，七种：user / assistant / thinking / tool / notice / note / compact）。
+（`:15-73`，七种：user / assistant / thinking / tool / notice / note / compact）。
 
 **答案"长"出来的时刻**，是全文件最漂亮的一小段（`transcript.ts:103-109`）：
 
@@ -253,7 +255,7 @@ if (payload.type === 'text.delta') {
 | 门（Door） | ③ | 服务器端把 SSH 运到你电脑的入口 |
 | 适配器 | ④ | 插哪种"跟 Claude 说话"的方式：真的 / 模拟 |
 | Landlock / confinement | ④ | 内核的手铐：防 Claude 碰服务器的秘密 |
-| fragment | ⑤ | 答案的生长部分：只直播，不留档 |
+| fragment | ⑤ | 答案的生长部分：帧不落盘，文本稍后成批补记 |
 | event | ⑤ | 工作过程的每一步：留档，可回放 |
 | 审批 | ⑤ | Claude 的"我可以吗？"——带倒计时 |
 | 转录（transcript） | ⑥ | 帧 → 人话的翻译层 |
